@@ -8,4 +8,4 @@ edition = "2018"
 
 [dependencies]
 num = "0.2.1"
-fixed = "0.5"
+fixed = "1"
