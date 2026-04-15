@@ -14,6 +14,7 @@ use fixed::types::U0F64;
 use core::convert::TryInto;
 
 const ATAN_TABLE: &[u8] = include_bytes!("tables/cordic_atan.table");
+const ATANH_TABLE: &[u8] = include_bytes!("tables/cordic_atanh.table");
 const EXP_MINUS_ONE_TABLE: &[u8] = include_bytes!("tables/cordic_exp_minus_one.table");
 
 fn lookup_table(table: &[u8], index: u8) -> U0F64 {
@@ -200,6 +201,70 @@ pub fn exp<T: CordicNumber>(x: T) -> T {
     fx
 }
 
+// Hyperbolic CORDIC in vectoring mode. Drives `y` to zero and
+// accumulates `atanh(y_0 / x_0)` in `z`. The iteration index `i`
+// starts at 1 (not 0), and iterations 4, 13, 40 must be performed
+// twice for the algorithm to converge.
+fn cordic_hyperbolic_vec<T: CordicNumber>(mut x: T, mut y: T) -> T {
+    let _0 = T::zero();
+    let mut z = T::zero();
+
+    let mut i: u8 = 1;
+    while i <= T::num_fract_bits() {
+        for _ in 0..(if i == 4 || i == 13 || i == 40 { 2 } else { 1 }) {
+            let atanh = T::from_u0f64(lookup_table(ATANH_TABLE, i - 1));
+            if y >= _0 {
+                let x1 = x - (y >> i);
+                y = y - (x >> i);
+                x = x1;
+                z = z + atanh;
+            } else {
+                let x1 = x + (y >> i);
+                y = y + (x >> i);
+                x = x1;
+                z = z - atanh;
+            }
+        }
+        i += 1;
+    }
+
+    z
+}
+
+/// Compute the natural logarithm of the given fixed-point number.
+pub fn ln<T: CordicNumber>(x: T) -> T {
+    assert!(x > T::zero(), "ln is undefined for non-positive values.");
+
+    let _1 = T::one();
+    let _2 = _1 + _1;
+
+    // Reduce `x = m * 2^k` with `m` in [1, 2), then use
+    // ln(x) = k * ln(2) + 2 * atanh((m - 1) / (m + 1)).
+    let mut m = x;
+    let mut k = T::zero();
+    while m >= _2 {
+        m = m >> 1;
+        k += _1;
+    }
+    while m < _1 {
+        m = m << 1;
+        k -= _1;
+    }
+
+    // When `x` is an exact power of two, `m == 1` and `u == 0`, so the
+    // hyperbolic CORDIC has nothing to rotate. Return the reduced form
+    // directly rather than letting the CORDIC drift away from its fixed
+    // point.
+    if m == _1 {
+        return k * T::ln_2();
+    }
+
+    let u = (m - _1) / (m + _1);
+    let atanh_u = cordic_hyperbolic_vec(_1, u);
+
+    k * T::ln_2() + (atanh_u << 1)
+}
+
 /// Compute the square root of the given fixed-point number.
 pub fn sqrt<T: CordicNumber>(x: T) -> T {
     if x == T::zero() || x == T::one() {
@@ -320,6 +385,15 @@ mod tests {
             let x = I48F16::from_bits(i);
             let fx: f64 = x.to_num();
             assert_approx_eq(x, sqrt(x).to_num(), fx.sqrt(), 0.01);
+        }
+    }
+
+    #[test]
+    fn test_ln() {
+        for i in 1..(1 << 20) {
+            let x = I48F16::from_bits(i);
+            let fx: f64 = x.to_num();
+            assert_approx_eq(x, ln(x).to_num(), fx.ln(), 0.01);
         }
     }
 

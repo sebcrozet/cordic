@@ -1,5 +1,6 @@
 use fixed::types::extra::{
-    IsLessOrEqual, True, Unsigned, U13, U14, U16, U29, U30, U32, U5, U6, U61, U62, U64, U8,
+    IsLessOrEqual, True, Unsigned, U13, U14, U15, U16, U29, U30, U31, U32, U5, U6, U61, U62, U63,
+    U64, U7, U8,
 };
 use fixed::types::U0F64;
 use fixed::{FixedI16, FixedI32, FixedI64, FixedI8};
@@ -31,6 +32,7 @@ pub trait CordicNumber:
     fn frac_pi_2() -> Self;
     fn pi() -> Self;
     fn e() -> Self;
+    fn ln_2() -> Self;
     fn from_u0f64(val: U0F64) -> Self;
     fn num_fract_bits() -> u8;
     fn num_bits() -> u8;
@@ -40,13 +42,15 @@ pub trait CordicNumber:
 // - The Fixed type
 // - The FRAC_PI_2 constant.
 // - The PI constant.
+// - The LN_2 constant.
 impl<Fract> CordicNumber for FixedI8<Fract>
 where
     Fract: 'static
         + Unsigned
         + IsLessOrEqual<U8, Output = True>
         + IsLessOrEqual<U6, Output = True>
-        + IsLessOrEqual<U5, Output = True>,
+        + IsLessOrEqual<U5, Output = True>
+        + IsLessOrEqual<U7, Output = True>,
 {
     #[inline(always)]
     fn floor(self) -> Self {
@@ -76,6 +80,11 @@ where
     #[inline(always)]
     fn e() -> Self {
         Self::E
+    }
+
+    #[inline(always)]
+    fn ln_2() -> Self {
+        Self::LN_2
     }
 
     #[inline(always)]
@@ -100,7 +109,8 @@ where
         + Unsigned
         + IsLessOrEqual<U32, Output = True>
         + IsLessOrEqual<U30, Output = True>
-        + IsLessOrEqual<U29, Output = True>,
+        + IsLessOrEqual<U29, Output = True>
+        + IsLessOrEqual<U31, Output = True>,
 {
     #[inline(always)]
     fn floor(self) -> Self {
@@ -130,6 +140,11 @@ where
     #[inline(always)]
     fn e() -> Self {
         Self::E
+    }
+
+    #[inline(always)]
+    fn ln_2() -> Self {
+        Self::LN_2
     }
 
     #[inline(always)]
@@ -154,7 +169,8 @@ where
         + Unsigned
         + IsLessOrEqual<U16, Output = True>
         + IsLessOrEqual<U14, Output = True>
-        + IsLessOrEqual<U13, Output = True>,
+        + IsLessOrEqual<U13, Output = True>
+        + IsLessOrEqual<U15, Output = True>,
 {
     #[inline(always)]
     fn floor(self) -> Self {
@@ -184,6 +200,11 @@ where
     #[inline(always)]
     fn e() -> Self {
         Self::E
+    }
+
+    #[inline(always)]
+    fn ln_2() -> Self {
+        Self::LN_2
     }
 
     #[inline(always)]
@@ -208,7 +229,8 @@ where
         + Unsigned
         + IsLessOrEqual<U64, Output = True>
         + IsLessOrEqual<U62, Output = True>
-        + IsLessOrEqual<U61, Output = True>,
+        + IsLessOrEqual<U61, Output = True>
+        + IsLessOrEqual<U63, Output = True>,
 {
     #[inline(always)]
     fn floor(self) -> Self {
@@ -238,6 +260,11 @@ where
     #[inline(always)]
     fn e() -> Self {
         Self::E
+    }
+
+    #[inline(always)]
+    fn ln_2() -> Self {
+        Self::LN_2
     }
 
     #[inline(always)]

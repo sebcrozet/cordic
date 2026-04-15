@@ -17,6 +17,23 @@ fn build_cordic_atan_table(num_entries: u8) -> Vec<u64> {
     table
 }
 
+// NOTE: we start at angle = 0.5 (i.e. 2^-1) because the hyperbolic
+// CORDIC iteration is indexed from 1, not 0. All entries are less
+// than atanh(0.5) ~= 0.5493 and so fit into a U0F64.
+fn build_cordic_atanh_table(num_entries: u8) -> Vec<u64> {
+    let mut table = Vec::with_capacity(num_entries as usize);
+    let mut angle = 0.5f64;
+
+    for _ in 0..num_entries {
+        let atanh = angle.atanh();
+        let ival = U0F64::from_num(atanh);
+        table.push(ival.to_bits());
+        angle = angle * 0.5;
+    }
+
+    table
+}
+
 // NOTE: we generate exp(x) - 1.0 instead of exp(x) directly
 // so that the results can fit into a U0F64 like all our other
 // CORDIC lookup tables.
@@ -58,7 +75,7 @@ fn print_usage(error: Option<&str>) {
         eprintln!("Error: {}", error);
     }
     println!(
-        "usage: table-builder {{cordic-atan|cordic-exp-minus-one|cordic-cumprod}} num_bits table_filepath"
+        "usage: table-builder {{cordic-atan|cordic-atanh|cordic-exp-minus-one|cordic-cumprod}} num_bits table_filepath"
     );
 }
 
@@ -76,6 +93,11 @@ fn main() {
     match args[1].as_str() {
         "cordic-atan" => {
             let table = build_cordic_atan_table(num);
+            let data = vec_u64_to_le_bytes(table);
+            write_table(args[3].as_str(), None, data);
+        }
+        "cordic-atanh" => {
+            let table = build_cordic_atanh_table(num);
             let data = vec_u64_to_le_bytes(table);
             write_table(args[3].as_str(), None, data);
         }
