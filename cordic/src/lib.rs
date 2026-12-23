@@ -202,10 +202,29 @@ pub fn exp<T: CordicNumber>(x: T) -> T {
 
 /// Compute the square root of the given fixed-point number.
 pub fn sqrt<T: CordicNumber>(x: T) -> T {
+    // The search below does not terminate for negative numbers.
+    assert!(x >= T::zero(), "sqrt of a negative number");
+
     if x == T::zero() || x == T::one() {
         return x;
     }
 
+    // `4^k` is the largest even power of two in `T`. Below it the search never
+    // squares a number above `2^k`, so every square fits in `T`.
+    let large = T::one() << ((T::num_bits() - T::num_fract_bits() - 2) & !1);
+
+    if x < large {
+        sqrt_search(x, |v| v * v <= x)
+    } else {
+        // A square that does not fit in `T` is above `x`.
+        sqrt_search(x, |v| {
+            let (square, overflow) = v.overflowing_square();
+            !overflow && square <= x
+        })
+    }
+}
+
+fn sqrt_search<T: CordicNumber>(x: T, square_fits_under_x: impl Fn(T) -> bool) -> T {
     let mut pow2 = T::one();
     let mut result;
 
@@ -217,7 +236,7 @@ pub fn sqrt<T: CordicNumber>(x: T) -> T {
         result = pow2;
     } else {
         // x >= T::one()
-        while pow2 * pow2 <= x {
+        while square_fits_under_x(pow2) {
             pow2 = pow2 << 1;
         }
 
@@ -227,7 +246,7 @@ pub fn sqrt<T: CordicNumber>(x: T) -> T {
     for _ in 0..T::num_bits() {
         pow2 = pow2 >> 1;
         let next_result = result + pow2;
-        if next_result * next_result <= x {
+        if square_fits_under_x(next_result) {
             result = next_result;
         }
     }
@@ -330,5 +349,37 @@ mod tests {
             let fx: f64 = x.to_num();
             assert_approx_eq(x, exp(x).to_num(), fx.exp(), 0.01);
         }
+    }
+
+    // Squaring the first guesses overflows for numbers near `T::MAX`.
+    #[test]
+    fn test_sqrt_large() {
+        use fixed::types::extra::{U16, U32, U5, U8};
+        use fixed::{FixedI16, FixedI32, FixedI64, FixedI8};
+        macro_rules! check(
+            ($t: ty, $max_err: expr) => {
+                let max = <$t>::MAX;
+                for x in [max, max >> 1u32, max >> 2u32, max >> 3u32] {
+                    let fx: f64 = x.to_num();
+                    assert_approx_eq(x, sqrt(x).to_num(), fx.sqrt(), $max_err);
+                }
+            }
+        );
+
+        // An exact square at the point where squaring the guesses overflows.
+        let x = FixedI32::<U16>::from_num(16384);
+        assert_eq!(sqrt(x), FixedI32::<U16>::from_num(128));
+
+        check!(FixedI8<U5>, 0.07);
+        check!(FixedI16<U8>, 0.01);
+        check!(FixedI32<U16>, 0.000_1);
+        check!(FixedI64<U16>, 0.000_1);
+        check!(FixedI64<U32>, 0.000_001);
+    }
+
+    #[test]
+    #[should_panic(expected = "sqrt of a negative number")]
+    fn test_sqrt_negative() {
+        sqrt(I48F16::from_num(-1));
     }
 }
