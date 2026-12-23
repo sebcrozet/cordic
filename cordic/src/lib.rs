@@ -118,7 +118,21 @@ pub fn acos<T: CordicNumber>(val: T) -> T {
 
 /// Compute the arc-tangent of the given fixed-point number.
 pub fn atan<T: CordicNumber>(val: T) -> T {
-    cordic_circular(T::one(), val, T::zero(), T::zero()).2
+    // `x` grows to about `1.65 * sqrt(1 + val^2)`, which overflows when `val` is
+    // near `T::MAX`. Halving both starting values leaves the angle unchanged.
+    let large = atan_large::<T>();
+    let (x, y) = if val >= large || val <= -large {
+        (T::one() >> 1, val >> 1)
+    } else {
+        (T::one(), val)
+    };
+
+    cordic_circular(x, y, T::zero(), T::zero()).2
+}
+
+/// The largest power of two that fits in `T`, about half of `T::MAX`.
+fn atan_large<T: CordicNumber>() -> T {
+    T::one() << (T::num_bits() - T::num_fract_bits() - 2)
 }
 
 /// Compute the arc-tangent of `y/x` with quadrant correction.
@@ -139,10 +153,25 @@ pub fn atan2<T: CordicNumber>(y: T, x: T) -> T {
         }
     }
 
+    // `y / x` overflows when `|y|` is far above `|x|`, so use `±pi/2 - atan(x / y)`
+    // there. The negated absolute values cannot overflow, unlike `-T::MIN`.
+    let neg_abs = |v: T| if v < T::zero() { v } else { -v };
+    let large_bits = T::num_bits() - T::num_fract_bits() - 2;
+
+    if neg_abs(y) >> large_bits < neg_abs(x) {
+        let half_pi = if y < T::zero() {
+            -T::frac_pi_2()
+        } else {
+            T::frac_pi_2()
+        };
+        return half_pi - atan(x / y);
+    }
+
+    // Negate the quotient, not `x` or `y`: `-T::MIN` overflows.
     match (x < T::zero(), y < T::zero()) {
         (false, false) => atan(y / x),
-        (false, true) => -atan(-y / x),
-        (true, false) => T::pi() - atan(y / -x),
+        (false, true) => -atan(-(y / x)),
+        (true, false) => T::pi() - atan(-(y / x)),
         (true, true) => atan(y / x) - T::pi(),
     }
 }
@@ -285,6 +314,52 @@ mod tests {
     test_trig!(test_sin, test_sin_comprehensive, sin, 0.001);
     test_trig!(test_cos, test_cos_comprehensive, cos, 0.001);
     test_trig!(test_atan, test_atan_comprehensive, atan, 0.001);
+
+    // Steep or huge inputs used to overflow `y / x` or the CORDIC iterations.
+    #[test]
+    fn test_atan_atan2_large() {
+        use fixed::types::extra::{U13, U16, U32, U8};
+        use fixed::{FixedI16, FixedI32, FixedI64};
+        macro_rules! check(
+            ($t: ty, $max_err: expr) => {
+                let (min, max) = (<$t>::MIN, <$t>::MAX);
+                let (one, tiny) = (<$t>::from_num(1), <$t>::from_bits(1));
+                for val in [max, min, max >> 1u32, min >> 1u32] {
+                    let fx: f64 = val.to_num();
+                    assert_approx_eq(val, atan(val).to_num(), fx.atan(), $max_err);
+                }
+                for y in [max, min, max >> 1u32, min >> 1u32, one, -one, tiny, -tiny] {
+                    for x in [max, min, max >> 1u32, min >> 1u32, one, -one, tiny, -tiny] {
+                        let (fy, fx): (f64, f64) = (y.to_num(), x.to_num());
+                        assert_approx_eq(y, atan2(y, x).to_num(), fy.atan2(fx), $max_err);
+                    }
+                }
+            }
+        );
+
+        check!(FixedI16<U13>, 0.002);
+        check!(FixedI16<U8>, 0.02);
+        check!(FixedI32<U16>, 0.000_1);
+        check!(FixedI64<U32>, 0.000_001);
+    }
+
+    // Below the halving threshold `atan` gives the plain CORDIC result.
+    #[test]
+    fn test_atan_below_threshold() {
+        use fixed::types::extra::U8;
+        use fixed::FixedI16;
+        type Q = FixedI16<U8>;
+        // The largest power of two in `Q`.
+        let large = Q::from_num(64).to_bits();
+
+        for bits in (-large + 1)..large {
+            let x = Q::from_bits(bits);
+            assert_eq!(
+                atan(x),
+                cordic_circular(Q::one(), x, Q::zero(), Q::zero()).2
+            );
+        }
+    }
 
     #[test]
     fn test_asin() {
