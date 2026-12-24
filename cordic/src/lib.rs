@@ -105,7 +105,8 @@ pub fn asin<T: CordicNumber>(mut val: T) -> T {
 
         let angle = T::from_u0f64(lookup_table(ATAN_TABLE, j));
         theta = theta + ((angle + angle) * sigma);
-        val = val + (val >> (j + j));
+        // `j + j` can reach the bit width of `T`, so shift by `j` twice.
+        val = val + (val >> j >> j);
     }
 
     theta
@@ -312,6 +313,32 @@ mod tests {
             let fx: f64 = x.to_num();
             assert_approx_eq(x, acos(x).to_num(), fx.acos(), 0.01);
         }
+    }
+
+    // Types with more than half of their bits after the point need `asin`
+    // to shift by at least their width.
+    #[test]
+    fn test_asin_acos_many_fract_bits() {
+        use fixed::types::extra::{U13, U17, U24, U29, U33, U5, U61};
+        use fixed::{FixedI16, FixedI32, FixedI64, FixedI8};
+        macro_rules! check(
+            ($t: ty, $max_err: expr) => {
+                for i in -999..=999 {
+                    let x = <$t>::from_num(f64::from(i) * 0.001);
+                    let fx: f64 = x.to_num();
+                    assert_approx_eq(x, asin(x).to_num(), fx.asin(), $max_err);
+                    assert_approx_eq(x, acos(x).to_num(), fx.acos(), $max_err);
+                }
+            }
+        );
+
+        check!(FixedI8<U5>, 0.25);
+        check!(FixedI16<U13>, 0.005);
+        check!(FixedI32<U17>, 0.001);
+        check!(FixedI32<U24>, 0.000_01);
+        check!(FixedI32<U29>, 0.000_001);
+        check!(FixedI64<U33>, 0.000_001);
+        check!(FixedI64<U61>, 0.000_001);
     }
 
     #[test]
